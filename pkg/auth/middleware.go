@@ -462,8 +462,8 @@ func (am *AuthMiddleware) callLambdaAPI(ctx context.Context, expiredTokenJTI, us
 	// Obtener URL del API Gateway desde variable de entorno
 	apiURL := os.Getenv("LAMBDA_API_URL")
 	if apiURL == "" {
-		// Fallback: usar API Gateway por defecto
-		apiURL = "https://flzqvv3jt4.execute-api.eu-west-1.amazonaws.com/dev"
+		// Fallback: usar API Gateway por defecto con endpoint específico para regeneración
+		apiURL = "https://flzqvv3jt4.execute-api.eu-west-1.amazonaws.com/dev/regenerate-token"
 	}
 
 	// Construir request body con estructura esperada por identity-mgmt-api
