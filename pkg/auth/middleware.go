@@ -1,15 +1,18 @@
 package auth
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/config"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"crypto/sha256"
+	"io"
 
 	"bedrock-proxy-test/pkg/amslog"
 	"bedrock-proxy-test/pkg/database"
@@ -454,15 +457,16 @@ func getSecondsUntilMidnightUTC() string {
 	return fmt.Sprintf("%d", seconds)
 }
 
-// callLambdaAPI llama al endpoint de regeneración de tokens en la Lambda API
+// callLambdaAPI llama al API Gateway de identity-mgmt con autenticación AWS_IAM (SigV4)
 func (am *AuthMiddleware) callLambdaAPI(ctx context.Context, expiredTokenJTI, userID, clientIP, userAgent string) (map[string]interface{}, error) {
-	// Obtener URL de la Lambda API desde variable de entorno
-	lambdaAPIURL := os.Getenv("LAMBDA_API_URL")
-	if lambdaAPIURL == "" {
-		return nil, fmt.Errorf("LAMBDA_API_URL environment variable not set")
+	// Obtener URL del API Gateway desde variable de entorno
+	apiURL := os.Getenv("LAMBDA_API_URL")
+	if apiURL == "" {
+		// Fallback: usar API Gateway por defecto
+		apiURL = "https://flzqvv3jt4.execute-api.eu-west-1.amazonaws.com/dev"
 	}
 
-	// Construir request body
+	// Construir request body con estructura esperada por identity-mgmt-api
 	requestBody := map[string]interface{}{
 		"operation": "regenerate_token",
 		"data": map[string]interface{}{
@@ -478,13 +482,38 @@ func (am *AuthMiddleware) callLambdaAPI(ctx context.Context, expiredTokenJTI, us
 		return nil, fmt.Errorf("error marshaling request: %w", err)
 	}
 
+	// Cargar configuración de AWS (usa credenciales del rol de ECS automáticamente)
+	cfg, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("error loading AWS config: %w", err)
+	}
+
 	// Crear HTTP request
-	req, err := http.NewRequestWithContext(ctx, "POST", lambdaAPIURL, bytes.NewBuffer(jsonBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, strings.NewReader(string(jsonBody)))
 	if err != nil {
 		return nil, fmt.Errorf("error creating request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
+
+	// Obtener credenciales del provider
+	creds, err := cfg.Credentials.Retrieve(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("error retrieving credentials: %w", err)
+	}
+
+	// Crear signer SigV4 para API Gateway (execute-api)
+	signer := v4.NewSigner()
+	
+	// Calcular hash del payload
+	payloadHash := sha256.Sum256(jsonBody)
+	payloadHashStr := fmt.Sprintf("%x", payloadHash)
+
+	// Firmar la petición con SigV4 para execute-api
+	err = signer.SignHTTP(ctx, creds, req, payloadHashStr, "execute-api", cfg.Region, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("error signing request: %w", err)
+	}
 
 	// Ejecutar request con timeout
 	client := &http.Client{
@@ -493,7 +522,7 @@ func (am *AuthMiddleware) callLambdaAPI(ctx context.Context, expiredTokenJTI, us
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("error calling Lambda API: %w", err)
+		return nil, fmt.Errorf("error calling API Gateway: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -509,9 +538,9 @@ func (am *AuthMiddleware) callLambdaAPI(ctx context.Context, expiredTokenJTI, us
 		return nil, fmt.Errorf("error parsing response: %w", err)
 	}
 
-	// Verificar si hubo error en la Lambda
+	// Verificar status code
 	if resp.StatusCode != http.StatusOK {
-		return result, fmt.Errorf("Lambda API returned status %d", resp.StatusCode)
+		return result, fmt.Errorf("API Gateway returned status %d", resp.StatusCode)
 	}
 
 	return result, nil
