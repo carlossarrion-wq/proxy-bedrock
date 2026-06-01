@@ -670,18 +670,20 @@ func (am *AuthMiddleware) handleExpiredToken(w http.ResponseWriter, r *http.Requ
 	}
 
 	// Responder con mensaje de regeneración exitosa
-	errorResponse := map[string]interface{}{
-		"error": map[string]interface{}{
-			"type":             "token_expired_regenerated",
-			"message":          "token has expired. A new token has been generated and sent to your email",
-			"code":             401,
+	// Nota: Usamos 200 OK porque la operación fue exitosa, aunque el token viejo haya expirado
+	successResponse := map[string]interface{}{
+		"success": true,
+		"message": "Token expired but successfully regenerated. A new token has been sent to your email",
+		"data": map[string]interface{}{
 			"auto_regenerated": true,
 			"email_sent":       emailSent,
+			"new_token_jti":    result["new_token_jti"],
+			"action_required":  "check_email_for_new_token",
 		},
 	}
 
-	jsonResponse, _ := json.Marshal(errorResponse)
+	jsonResponse, _ := json.Marshal(successResponse)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusUnauthorized)
+	w.WriteHeader(http.StatusOK)
 	w.Write(jsonResponse)
 }
