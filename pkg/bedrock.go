@@ -1216,8 +1216,10 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 
 		// Extraer y convertir messages
 		var bedrockMessages []types.Message
+		var extractedSystemBlocks []interface{} // Para system blocks encontrados en messages
+		
 		if messages, ok := payload["messages"].([]interface{}); ok {
-			// VALIDACIÓN: Filtrar system blocks que estén en messages (error común)
+			// EXTRACCIÓN: Extraer system blocks que estén en messages (error común del cliente)
 			// Bedrock requiere que system blocks estén en el campo "system", NO en "messages"
 			var filteredMessages []interface{}
 			var systemBlocksInMessages int
@@ -1232,9 +1234,18 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 				// Verificar si es un system block (role == "system")
 				if role, ok := msgMap["role"].(string); ok && role == "system" {
 					systemBlocksInMessages++
+					
+					// Extraer el contenido del system block
+					if content, ok := msgMap["content"]; ok {
+						extractedSystemBlocks = append(extractedSystemBlocks, map[string]interface{}{
+							"type": "text",
+							"text": content,
+						})
+					}
+					
 					Logger.WarnContext(ctx, amslog.Event{
-						Name:    "BEDROCK_SYSTEM_BLOCK_IN_MESSAGES",
-						Message: "Found system block in messages array - this should be in 'system' field",
+						Name:    "BEDROCK_SYSTEM_BLOCK_EXTRACTED",
+						Message: "Found system block in messages array - moving to 'system' field",
 						Fields: map[string]interface{}{
 							"position": len(filteredMessages),
 						},
@@ -1250,11 +1261,11 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 			if systemBlocksInMessages > 0 {
 				messages = filteredMessages
 				Logger.WarnContext(ctx, amslog.Event{
-					Name:    "BEDROCK_MESSAGES_FILTERED",
-					Message: "Filtered out system blocks from messages array",
+					Name:    "BEDROCK_SYSTEM_BLOCKS_EXTRACTED",
+					Message: "Extracted system blocks from messages array to system field",
 					Fields: map[string]interface{}{
-						"system_blocks_removed": systemBlocksInMessages,
-						"remaining_messages":    len(messages),
+						"system_blocks_extracted": systemBlocksInMessages,
+						"remaining_messages":      len(messages),
 					},
 				})
 			}
@@ -1298,6 +1309,21 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, fmt.Sprintf(`{"error": "Failed to convert messages: %s"}`, err.Error()), http.StatusBadRequest)
 				return
 			}
+		}
+		
+		// IMPORTANTE: Añadir los system blocks extraídos de messages al campo system
+		if len(extractedSystemBlocks) > 0 {
+			extractedSystemBlocksConverted := convertSystemBlocksWithCache(extractedSystemBlocks, this.config.ForcePromptCaching)
+			systemBlocks = append(systemBlocks, extractedSystemBlocksConverted...)
+			
+			Logger.InfoContext(ctx, amslog.Event{
+				Name:    "BEDROCK_SYSTEM_BLOCKS_MERGED",
+				Message: "Merged extracted system blocks into system field",
+				Fields: map[string]interface{}{
+					"extracted_blocks": len(extractedSystemBlocks),
+					"total_system_blocks": len(systemBlocks),
+				},
+			})
 		}
 		
 		endPhase()
