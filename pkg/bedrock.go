@@ -1217,6 +1217,48 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 		// Extraer y convertir messages
 		var bedrockMessages []types.Message
 		if messages, ok := payload["messages"].([]interface{}); ok {
+			// VALIDACIÓN: Filtrar system blocks que estén en messages (error común)
+			// Bedrock requiere que system blocks estén en el campo "system", NO en "messages"
+			var filteredMessages []interface{}
+			var systemBlocksInMessages int
+			
+			for _, msg := range messages {
+				msgMap, ok := msg.(map[string]interface{})
+				if !ok {
+					filteredMessages = append(filteredMessages, msg)
+					continue
+				}
+				
+				// Verificar si es un system block (role == "system")
+				if role, ok := msgMap["role"].(string); ok && role == "system" {
+					systemBlocksInMessages++
+					Logger.WarnContext(ctx, amslog.Event{
+						Name:    "BEDROCK_SYSTEM_BLOCK_IN_MESSAGES",
+						Message: "Found system block in messages array - this should be in 'system' field",
+						Fields: map[string]interface{}{
+							"position": len(filteredMessages),
+						},
+					})
+					// NO añadir este mensaje al array filtrado
+					continue
+				}
+				
+				filteredMessages = append(filteredMessages, msg)
+			}
+			
+			// Si encontramos system blocks en messages, usar los filtrados
+			if systemBlocksInMessages > 0 {
+				messages = filteredMessages
+				Logger.WarnContext(ctx, amslog.Event{
+					Name:    "BEDROCK_MESSAGES_FILTERED",
+					Message: "Filtered out system blocks from messages array",
+					Fields: map[string]interface{}{
+						"system_blocks_removed": systemBlocksInMessages,
+						"remaining_messages":    len(messages),
+					},
+				})
+			}
+			
 			// Validar límite de mensajes
 			if len(messages) > MaxMessagesPerRequest {
 				Logger.ErrorContext(ctx, amslog.Event{
