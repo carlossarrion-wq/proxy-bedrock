@@ -214,7 +214,7 @@ func convertAnthropicToolsToJSON(anthropicTools []interface{}) (string, error) {
 	result.WriteString("1. Use the tool name as the opening and closing XML tag (e.g., <execute_command>, <read_file>)\n")
 	result.WriteString("2. Each parameter must be wrapped in its own XML tag with the parameter name\n")
 	result.WriteString("3. The task_progress parameter is REQUIRED and must be included as a separate XML tag\n")
-	result.WriteString("4. Do NOT use <invoke>, <function_calls>, <tool_use>, or any wrapper tags\n")
+	result.WriteString("4. Do NOT use <tool_use>, or any wrapper tags\n")
 	result.WriteString("5. Do NOT use JSON format - only XML tags are accepted\n\n")
 	result.WriteString("Example of CORRECT tool usage:\n")
 	result.WriteString("<execute_command>\n")
@@ -222,12 +222,10 @@ func convertAnthropicToolsToJSON(anthropicTools []interface{}) (string, error) {
 	result.WriteString("<requires_approval>false</requires_approval>\n")
 	result.WriteString("<task_progress>- [ ] Fetch webpage\n- [ ] Analyze content</task_progress>\n")
 	result.WriteString("</execute_command>\n\n")
-	result.WriteString("Example of INCORRECT tool usage (DO NOT DO THIS):\n")
-	result.WriteString("<invoke name=\"read_file\">\n")
-	result.WriteString("<parameter name=\"path\">file.txt</parameter>\n")
-	result.WriteString("<parameter name=\"task_progress\">- [ ] Read file</parameter>\n")
-	result.WriteString("</invoke>\n\n")
 	result.WriteString("Remember: Use the tool name directly as the XML tag, with each parameter as a nested XML tag.\n")
+	result.WriteString("\n## ⛔ CRITICAL: The 'invoke' Tool Does NOT Exist\n\n")
+	result.WriteString("STOP: The 'invoke' tool is NOT available in this environment. You do not have access to it.\n")
+	result.WriteString("You have ONLY the tools listed in the \"Available MCP Tools\" section above.\n")
 
 	return result.String(), nil
 }
