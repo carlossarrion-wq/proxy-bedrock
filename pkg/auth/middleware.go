@@ -84,24 +84,27 @@ func (am *AuthMiddleware) Middleware(next http.Handler) http.Handler {
 		var tokenString string
 		var err error
 
-		// Intentar extraer token del header Authorization (formato: Bearer <token>)
-		authHeader := r.Header.Get("Authorization")
-		if authHeader != "" {
-			tokenString, err = ExtractBearerToken(authHeader)
-			if err != nil {
-				am.rateLimiter.RecordFailedAttempt(clientIP, "")
-				am.respondError(w, r, http.StatusUnauthorized, fmt.Sprintf("invalid authorization header: %v", err), "invalid_header")
-				return
-			}
+		// PRIORIDAD 1: x-api-key (formato usado por Cline - token completo)
+		// PRIORIDAD 2: Authorization Bearer (puede estar incompleto si Cline envía ambos)
+		apiKey := r.Header.Get("x-api-key")
+		if apiKey != "" {
+			tokenString = apiKey
 		} else {
-			// Si no hay Authorization, intentar con x-api-key (formato usado por Cline)
-			apiKey := r.Header.Get("x-api-key")
-			if apiKey == "" {
+			// Si no hay x-api-key, intentar con Authorization Bearer
+			authHeader := r.Header.Get("Authorization")
+			if authHeader != "" {
+				tokenString, err = ExtractBearerToken(authHeader)
+				if err != nil {
+					am.rateLimiter.RecordFailedAttempt(clientIP, "")
+					am.respondError(w, r, http.StatusUnauthorized, fmt.Sprintf("invalid authorization header: %v", err), "invalid_header")
+					return
+				}
+			} else {
+				// No hay ninguno de los dos headers
 				am.rateLimiter.RecordFailedAttempt(clientIP, "")
 				am.respondError(w, r, http.StatusUnauthorized, "missing authorization header or x-api-key", "missing_auth")
 				return
 			}
-			tokenString = apiKey
 		}
 
 		// Calcular hash del token para rate limiting y búsqueda en BD
