@@ -1243,7 +1243,7 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 						})
 					}
 					
-					Logger.WarnContext(ctx, amslog.Event{
+					Logger.WarningContext(ctx, amslog.Event{
 						Name:    "BEDROCK_SYSTEM_BLOCK_EXTRACTED",
 						Message: "Found system block in messages array - moving to 'system' field",
 						Fields: map[string]interface{}{
@@ -1260,7 +1260,7 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 			// Si encontramos system blocks en messages, usar los filtrados
 			if systemBlocksInMessages > 0 {
 				messages = filteredMessages
-				Logger.WarnContext(ctx, amslog.Event{
+				Logger.WarningContext(ctx, amslog.Event{
 					Name:    "BEDROCK_SYSTEM_BLOCKS_EXTRACTED",
 					Message: "Extracted system blocks from messages array to system field",
 					Fields: map[string]interface{}{

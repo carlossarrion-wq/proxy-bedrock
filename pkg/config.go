@@ -90,7 +90,7 @@ type XMLBufferConfig struct {
 
 // LoadXMLBufferConfigWithEnv carga configuración del buffer XML desde variables de entorno
 func LoadXMLBufferConfigWithEnv() *XMLBufferConfig {
-	maxBufferSize := 3 // Valor por defecto: 3 caracteres (EXTREMADAMENTE REDUCIDO PARA TESTING)
+	maxBufferSize := 100 // Valor por defecto: 100 caracteres (alineado con la documentación)
 	if bufferSizeStr := os.Getenv("XML_BUFFER_MAX_SIZE"); bufferSizeStr != "" {
 		if size, err := strconv.Atoi(bufferSizeStr); err == nil && size > 0 {
 			maxBufferSize = size
