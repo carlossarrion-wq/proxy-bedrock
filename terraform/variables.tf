@@ -127,6 +127,7 @@ variable "app_env" {
     METRICS_BATCH_SIZE                    = "50"
     METRICS_FLUSH_INTERVAL                = "5"
     PORT                                  = "8080"
+    TOOL_CALL_MODE                        = "native"
     XML_BUFFER_MAX_SIZE                   = "250"
   }
 }
