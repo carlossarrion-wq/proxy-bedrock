@@ -42,3 +42,8 @@ vendor/
 nohup.out
 # Smoke test sin credenciales: se versiona
 !scripts/smoke-test.sh
+
+# Entorno local (BD y secretos locales; nunca se versionan)
+.local/
+!scripts/local-env.sh
+!scripts/local-token.py
