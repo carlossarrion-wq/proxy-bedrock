@@ -47,7 +47,7 @@ Cliente (Cline) → Logging Middleware → Auth Middleware → Quota Middleware
 **Middleware Chain**
 - **Logging**: Registro estructurado de todas las operaciones
 - **Authentication**: Validación JWT con rate limiting por IP y token
-- **Quota**: Verificación de límites diarios y mensuales
+- **Cuotas**: comprobación y actualización de la cuota diaria dentro del middleware de autenticación (`pkg/auth`, función SQL `check_and_update_quota`)
 
 **Bedrock Client**
 - Traducción bidireccional de formatos
@@ -101,13 +101,9 @@ proxy-bedrock/
 │   │   ├── model_resolver.go     # Resolución de ARNs a modelos
 │   │   └── worker.go              # Worker asíncrono
 │   │
-│   ├── quota/                     # Control de cuotas
-│   │   └── middleware.go          # Middleware de cuotas
-│   │
 │   └── scheduler/                 # Tareas programadas
 │       └── scheduler.go           # Reset diario de cuotas
 │
-├── logs/                          # Directorio de logs
 ├── Dockerfile                     # Imagen Docker multi-stage
 ├── go.mod                         # Dependencias Go
 └── README.md                      # Este archivo

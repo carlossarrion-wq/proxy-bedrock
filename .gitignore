@@ -1,52 +1,37 @@
-# Binarios
-bedrock-proxy
-proxy-bedrock
-proxy-bedrock-old
+# Binarios compilados
+/bedrock-proxy
+/proxy-bedrock
+/bin/
 *.exe
 *.dll
 *.so
 *.dylib
 
-# Logs
+# Logs y salidas
 *.log
 *.log.gz
-proxy-*.log.gz
+nohup.out
 
-# Archivos de sistema
-.DS_Store
-Thumbs.db
-
-# Archivos de backup
-*.backup
-*.backup-*
-
-# Variables de entorno y scripts con credenciales
+# Variables de entorno (nunca se versionan; la plantilla es .env.example)
 .env
 .env.local
-start-proxy.sh
-*.sh
 
-# Dependencias
-vendor/
-
-# IDE
+# Sistema, IDE y temporales
+.DS_Store
+Thumbs.db
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
-
-# Archivos temporales
 *.tmp
 *.temp
-nohup.out
-# Smoke test sin credenciales: se versiona
-!scripts/smoke-test.sh
+*.backup
+*.backup-*
+vendor/
 
 # Entorno local (BD y secretos locales; nunca se versionan)
 .local/
-!scripts/local-env.sh
-!scripts/local-token.py
 
 # Dependencias de las pruebas con SDK
 scripts/sdk-compat/node_modules/
