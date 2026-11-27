@@ -19,8 +19,11 @@ type sseUsage struct {
 //
 //	message_start -> (content_block_start -> content_block_delta* -> content_block_stop)* -> message_delta -> message_stop
 //
-// Los clientes recientes (AI SDK, @anthropic-ai/sdk) validan esa secuencia y fallan con errores como
-// "text part 0 not found" si llega un delta sin su content_block_start, o si message_start llega tarde.
+// Los clientes recientes validan esa secuencia y fallan con errores como "text part 0 not found".
+//
+// Los indices de bloque que se emiten son consecutivos desde 0, con independencia de los que use
+// Bedrock: si el modelo emite razonamiento (que no se reenvia) el primer bloque visible seria el 1
+// y los SDK de Anthropic indexan el contenido como un array.
 type anthropicSSE struct {
 	w        io.Writer
 	flush    func()
@@ -28,14 +31,19 @@ type anthropicSSE struct {
 	id       string
 	started  bool
 	finished bool
-	open     map[int32]bool
+	next     int32
+	index    map[int32]int32 // indice de Bedrock -> indice emitido
+	open     map[int32]bool  // indices emitidos que siguen abiertos
 }
 
 func newAnthropicSSE(w io.Writer, flush func(), model, id string) *anthropicSSE {
 	if flush == nil {
 		flush = func() {}
 	}
-	return &anthropicSSE{w: w, flush: flush, model: model, id: id, open: map[int32]bool{}}
+	return &anthropicSSE{
+		w: w, flush: flush, model: model, id: id,
+		index: map[int32]int32{}, open: map[int32]bool{},
+	}
 }
 
 func (s *anthropicSSE) emit(event string, payload interface{}) {
@@ -69,34 +77,78 @@ func (s *anthropicSSE) Start() {
 	})
 }
 
+// openBlock reserva un indice de salida para el bloque de Bedrock y emite content_block_start.
+func (s *anthropicSSE) openBlock(bedrockIdx int32, block map[string]interface{}) int32 {
+	s.Start()
+	out := s.next
+	s.next++
+	s.index[bedrockIdx] = out
+	s.open[out] = true
+	s.emit("content_block_start", map[string]interface{}{
+		"type":          "content_block_start",
+		"index":         out,
+		"content_block": block,
+	})
+	return out
+}
+
 // Text emite un fragmento de texto, abriendo antes el bloque si todavia no lo esta.
-func (s *anthropicSSE) Text(index int32, text string) {
+func (s *anthropicSSE) Text(bedrockIdx int32, text string) {
 	if s.finished || text == "" {
 		return
 	}
-	s.Start()
-	if !s.open[index] {
-		s.open[index] = true
-		s.emit("content_block_start", map[string]interface{}{
-			"type":          "content_block_start",
-			"index":         index,
-			"content_block": map[string]interface{}{"type": "text", "text": ""},
-		})
+	out, ok := s.index[bedrockIdx]
+	if !ok {
+		out = s.openBlock(bedrockIdx, map[string]interface{}{"type": "text", "text": ""})
 	}
 	s.emit("content_block_delta", map[string]interface{}{
 		"type":  "content_block_delta",
-		"index": index,
+		"index": out,
 		"delta": map[string]interface{}{"type": "text_delta", "text": text},
 	})
 }
 
-// Stop cierra el bloque solo si llego a abrirse (p.ej. los bloques de razonamiento no se emiten).
-func (s *anthropicSSE) Stop(index int32) {
-	if s.finished || !s.open[index] {
+// ToolStart abre un bloque tool_use. `name` es el nombre original que conoce el cliente.
+func (s *anthropicSSE) ToolStart(bedrockIdx int32, id, name string) {
+	if s.finished {
 		return
 	}
-	delete(s.open, index)
-	s.emit("content_block_stop", map[string]interface{}{"type": "content_block_stop", "index": index})
+	if _, ok := s.index[bedrockIdx]; ok {
+		return
+	}
+	s.openBlock(bedrockIdx, map[string]interface{}{
+		"type": "tool_use", "id": id, "name": name, "input": map[string]interface{}{},
+	})
+}
+
+// ToolInput emite un fragmento del JSON de entrada de la herramienta.
+func (s *anthropicSSE) ToolInput(bedrockIdx int32, partialJSON string) {
+	if s.finished {
+		return
+	}
+	out, ok := s.index[bedrockIdx]
+	if !ok || !s.open[out] {
+		return
+	}
+	s.emit("content_block_delta", map[string]interface{}{
+		"type":  "content_block_delta",
+		"index": out,
+		"delta": map[string]interface{}{"type": "input_json_delta", "partial_json": partialJSON},
+	})
+}
+
+// Stop cierra el bloque solo si llego a abrirse (los bloques de razonamiento no se emiten).
+func (s *anthropicSSE) Stop(bedrockIdx int32) {
+	if s.finished {
+		return
+	}
+	out, ok := s.index[bedrockIdx]
+	if !ok || !s.open[out] {
+		return
+	}
+	delete(s.index, bedrockIdx)
+	delete(s.open, out)
+	s.emit("content_block_stop", map[string]interface{}{"type": "content_block_stop", "index": out})
 }
 
 // Finish cierra los bloques pendientes y emite message_delta (con el usage real) y message_stop.
@@ -107,12 +159,13 @@ func (s *anthropicSSE) Finish(stopReason string, usage sseUsage) {
 	s.Start()
 
 	pending := make([]int, 0, len(s.open))
-	for idx := range s.open {
-		pending = append(pending, int(idx))
+	for out := range s.open {
+		pending = append(pending, int(out))
 	}
 	sort.Ints(pending)
-	for _, idx := range pending {
-		s.Stop(int32(idx))
+	for _, out := range pending {
+		delete(s.open, int32(out))
+		s.emit("content_block_stop", map[string]interface{}{"type": "content_block_stop", "index": out})
 	}
 
 	s.finished = true

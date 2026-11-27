@@ -70,7 +70,7 @@ func metadata(in, out, cr, cw int32) types.ConverseStreamOutput {
 
 func relayFor(buf *bytes.Buffer) *converseRelay {
 	sse := newAnthropicSSE(buf, nil, "test-model", "msg_test")
-	return newConverseRelay(sse, NewXMLTagBuffer(100))
+	return newConverseRelay(sse, NewXMLTagBuffer(100), newToolNameMapper())
 }
 
 // Orden real de Bedrock: messageStart, deltas, contentBlockStop, messageStop, metadata.

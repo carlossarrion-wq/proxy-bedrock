@@ -162,6 +162,10 @@ Para habilitar todas las funcionalidades, configurar también:
 - `AWS_BEDROCK_ENABLE_COMPUTER_USE`: Habilitar Computer Use (default: false)
 - `AWS_BEDROCK_ENABLE_OUTPUT_REASON`: Habilitar Extended Thinking (default: false)
 - `AWS_BEDROCK_DEBUG`: Modo debug (default: false)
+- `TOOL_CALL_MODE`: Como se pasan las herramientas (MCP incluidas) al modelo (default: `native`)
+  - `native`: se reenvian a Bedrock como `toolConfig` y la respuesta incluye bloques `tool_use`. Es lo que esperan las versiones recientes de Cline (si no, Cline ve el XML como texto y no invoca nada).
+  - `xml`: comportamiento antiguo; las herramientas se describen en el system prompt y el modelo las escribe como XML en el texto.
+  - Solo cambia algo cuando el cliente envia `tools` en la peticion.
 
 **Logging**
 - `LOG_LEVEL`: Nivel de log (debug, info, warn, error)

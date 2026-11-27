@@ -10,7 +10,7 @@ import (
 )
 
 // convertAnthropicToolsToBedrock convierte tools de formato Anthropic a formato Bedrock ToolConfiguration
-func convertAnthropicToolsToBedrock(anthropicTools []interface{}) (*types.ToolConfiguration, error) {
+func convertAnthropicToolsToBedrock(anthropicTools []interface{}, names *toolNameMapper) (*types.ToolConfiguration, error) {
 	if len(anthropicTools) == 0 {
 		return nil, nil
 	}
@@ -52,7 +52,7 @@ func convertAnthropicToolsToBedrock(anthropicTools []interface{}) (*types.ToolCo
 
 		// Crear ToolSpecification de Bedrock
 		toolSpec := types.ToolSpecification{
-			Name:        aws.String(name),
+			Name:        aws.String(names.Safe(name)),
 			Description: aws.String(description),
 		}
 

@@ -71,20 +71,26 @@ func TestRelay_ReasoningDeltasDoNotOpenBlocks(t *testing.T) {
 	r.Handle(msgStop(types.StopReasonEndTurn))
 	r.Handle(metadata(1, 1, 0, 0))
 
-	opened, stopped := map[float64]bool{}, map[float64]bool{}
-	for _, ev := range parseSSE(t, buf.String()) {
+	got := parseSSE(t, buf.String())
+	if msg := validateAnthropicSequence(got); msg != "" {
+		t.Fatalf("secuencia invalida: %s", msg)
+	}
+	starts, stops := 0, 0
+	for _, ev := range got {
 		switch ev.Name {
 		case "content_block_start":
-			opened[ev.Data["index"].(float64)] = true
+			starts++
+			// El bloque de razonamiento (indice 0 de Bedrock) no se reenvia: el texto debe salir como indice 0,
+			// porque los SDK de Anthropic indexan el contenido como un array.
+			if ev.Data["index"].(float64) != 0 {
+				t.Fatalf("el primer bloque visible debe tener indice 0, tiene %v", ev.Data["index"])
+			}
 		case "content_block_stop":
-			stopped[ev.Data["index"].(float64)] = true
+			stops++
 		}
 	}
-	if opened[0] || stopped[0] {
-		t.Fatalf("el bloque de razonamiento (0) no debe aparecer: start=%v stop=%v", opened, stopped)
-	}
-	if !opened[1] || !stopped[1] {
-		t.Fatalf("el bloque de texto (1) debe abrirse y cerrarse: start=%v stop=%v", opened, stopped)
+	if starts != 1 || stops != 1 {
+		t.Fatalf("solo el bloque de texto debe abrirse y cerrarse: starts=%d stops=%d", starts, stops)
 	}
 }
 

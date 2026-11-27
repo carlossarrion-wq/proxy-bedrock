@@ -54,6 +54,7 @@ type BedrockConfig struct {
 	ReasonBudgetTokens       int               `json:"reason_budget_tokens"`
 	MaxTokens                int               `json:"max_tokens"`
 	ForcePromptCaching       bool              `json:"force_prompt_caching"`
+	ToolCallMode             string            `json:"tool_call_mode"` // native | xml
 	DEBUG                    bool              `json:"debug,omitempty"`
 }
 
@@ -99,6 +100,7 @@ func LoadBedrockConfigWithEnv() *BedrockConfig {
 		ReasonBudgetTokens:       1024,
 		MaxTokens:                0,
 		ForcePromptCaching:       forcePromptCaching,
+		ToolCallMode:             normalizeToolCallMode(os.Getenv("TOOL_CALL_MODE")),
 		DEBUG:                    os.Getenv("AWS_BEDROCK_DEBUG") == "true",
 	}
 
@@ -605,7 +607,7 @@ func convertSystemBlocksWithCache(systemBlocks []interface{}, forcePromptCaching
 }
 
 // convertAnthropicToBedrockMessages convierte mensajes de formato Anthropic a formato Bedrock con soporte para cache_control
-func convertAnthropicToBedrockMessages(anthropicMessages []interface{}, forcePromptCaching bool) ([]types.Message, error) {
+func convertAnthropicToBedrockMessages(anthropicMessages []interface{}, forcePromptCaching bool, tc *toolConversion) ([]types.Message, error) {
 	var bedrockMessages []types.Message
 	
 	for msgIdx, msg := range anthropicMessages {
@@ -679,6 +681,14 @@ func convertAnthropicToBedrockMessages(anthropicMessages []interface{}, forcePro
 							contentBlocks = append(contentBlocks, cachePointBlock)
 						}
 					}
+				case "tool_use":
+					if cb, ok := tc.toolUse(blockMap); ok {
+						contentBlocks = append(contentBlocks, cb)
+					}
+				case "tool_result":
+					if cb, ok := tc.toolResult(blockMap); ok {
+						contentBlocks = append(contentBlocks, cb)
+					}
 				case "image":
 					// Manejar imágenes - convertir formato Anthropic a Bedrock
 					if source, ok := blockMap["source"].(map[string]interface{}); ok {
@@ -748,7 +758,7 @@ func sendSSEError(w http.ResponseWriter, errorType, errorMessage string) {
 	}
 }
 
-func (this *BedrockClient) handleBedrockStreamConverse(w http.ResponseWriter, client *bedrockRuntime.Client, modelID string, systemBlocks []types.SystemContentBlock, messages []types.Message, maxTokens int32, toolConfig *types.ToolConfiguration, toolChoice types.ToolChoice) error {
+func (this *BedrockClient) handleBedrockStreamConverse(w http.ResponseWriter, client *bedrockRuntime.Client, modelID string, systemBlocks []types.SystemContentBlock, messages []types.Message, maxTokens int32, toolConfig *types.ToolConfiguration, toolChoice types.ToolChoice, names *toolNameMapper) error {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -761,9 +771,9 @@ func (this *BedrockClient) handleBedrockStreamConverse(w http.ResponseWriter, cl
 	
 	flusher.Flush()
 
-	// Crear comando ConverseStream con system blocks que incluyen cache points
-	// IMPORTANTE: NO enviamos toolConfig porque Cline no lo hace cuando se conecta directamente
-	// Cline usa prompt engineering (tools descritas en system prompt) + XML parsing
+	// ConverseStream con system blocks que incluyen cache points.
+	// Modo native: las herramientas del cliente viajan en toolConfig y el modelo responde con tool_use.
+	// Modo xml (TOOL_CALL_MODE=xml): no se envia toolConfig; las herramientas van en el system prompt.
 	input := &bedrockRuntime.ConverseStreamInput{
 		ModelId:  &modelID,
 		Messages: messages,
@@ -772,6 +782,9 @@ func (this *BedrockClient) handleBedrockStreamConverse(w http.ResponseWriter, cl
 			MaxTokens:   aws.Int32(maxTokens),
 			Temperature: aws.Float32(DefaultTemperature),
 		},
+	}
+	if this.config.NativeTools() && toolConfig != nil {
+		input.ToolConfig = toolConfig
 	}
 
 	// Ejecutar streaming
@@ -790,7 +803,7 @@ func (this *BedrockClient) handleBedrockStreamConverse(w http.ResponseWriter, cl
 	// content_block_start antes de cada delta, usage real en message_delta).
 	bufferConfig := LoadXMLBufferConfigWithEnv()
 	sse := newAnthropicSSE(w, flusher.Flush, modelID, "msg_"+strings.ReplaceAll(uuid.New().String(), "-", ""))
-	relay := newConverseRelay(sse, NewXMLTagBuffer(bufferConfig.MaxBufferSize))
+	relay := newConverseRelay(sse, NewXMLTagBuffer(bufferConfig.MaxBufferSize), names)
 	// Cabeceras ya enviadas: abrir el mensaje cuanto antes evita que el cliente espere sin recibir nada
 	sse.Start()
 	relay.Run(stream.Events())
@@ -937,7 +950,9 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		
-		// Extraer tools y convertirlas a texto PRIMERO (para añadir al system prompt)
+		// Herramientas: en modo native viajan por la API de Bedrock (toolConfig) y el modelo responde con
+		// bloques tool_use; en modo xml se describen en el system prompt (comportamiento antiguo).
+		toolNames := newToolNameMapper()
 		var toolConfig *types.ToolConfiguration
 		var toolChoice types.ToolChoice
 		var toolsTextForSystemPrompt string
@@ -945,7 +960,9 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 		if tools, ok := payload["tools"].([]interface{}); ok {
 			// Convertir tools a JSON estructurado para añadir al system prompt
 			var convErr error
-			toolsTextForSystemPrompt, convErr = convertAnthropicToolsToJSON(tools)
+			if !this.config.NativeTools() {
+				toolsTextForSystemPrompt, convErr = convertAnthropicToolsToJSON(tools)
+			}
 			
 			if convErr != nil {
 				Logger.ErrorContext(ctx, amslog.Event{
@@ -975,7 +992,7 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 			}
 			
 			// También convertir a ToolConfiguration (aunque NO se enviará a Bedrock)
-			toolConfig, err = convertAnthropicToolsToBedrock(tools)
+			toolConfig, err = convertAnthropicToolsToBedrock(tools, toolNames)
 			if err != nil {
 				Logger.ErrorContext(ctx, amslog.Event{
 					Name:    EventProxyRequestError,
@@ -1189,7 +1206,8 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			
-			bedrockMessages, err = convertAnthropicToBedrockMessages(messages, this.config.ForcePromptCaching)
+			bedrockMessages, err = convertAnthropicToBedrockMessages(messages, this.config.ForcePromptCaching,
+				newToolConversion(this.config.NativeTools() && toolConfig != nil, toolNames))
 			if err != nil {
 				Logger.ErrorContext(ctx, amslog.Event{
 					Name:       EventProxyRequestError,
@@ -1249,7 +1267,7 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Usar Converse API directamente con system blocks
-		if err := this.handleBedrockStreamConverse(finalWriter, this.client, modelID, systemBlocks, bedrockMessages, maxTokens, toolConfig, toolChoice); err != nil {
+		if err := this.handleBedrockStreamConverse(finalWriter, this.client, modelID, systemBlocks, bedrockMessages, maxTokens, toolConfig, toolChoice, toolNames); err != nil {
 			Logger.ErrorContext(ctx, amslog.Event{
 				Name:       EventBedrockError,
 				Message:    "Streaming failed",

@@ -5,7 +5,8 @@
   "description": "Pruebas de compatibilidad del proxy con los SDK de cliente que usa Cline",
   "scripts": {
     "basic": "node basic.mjs",
-    "extended": "node extended.mjs"
+    "extended": "node extended.mjs",
+    "tools": "node tools.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.110",
