@@ -79,7 +79,7 @@ variable "ecr_repository_name" {
 variable "ecr_image_tag" {
   description = "Tag de la imagen a desplegar. Usar el SHA de git, nunca 'latest'."
   type        = string
-  default     = "bea4a97"
+  default     = "28a419d"
 }
 
 variable "deployment_timeout" {
