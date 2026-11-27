@@ -162,6 +162,9 @@ Para habilitar todas las funcionalidades, configurar también:
   - `native`: se reenvian a Bedrock como `toolConfig` y la respuesta incluye bloques `tool_use`. Es lo que esperan las versiones recientes de Cline (si no, Cline ve el XML como texto y no invoca nada).
   - `xml`: comportamiento antiguo; las herramientas se describen en el system prompt y el modelo las escribe como XML en el texto.
   - Solo cambia algo cuando el cliente envia `tools` en la peticion.
+- `MODEL_OVERRIDE`: Si se define, TODOS los usuarios llaman a este modelo/perfil (p.ej. `eu.anthropic.claude-sonnet-4-6`) en lugar del perfil de inferencia de su token. Permite cambiar de modelo sin emitir tokens ni perfiles nuevos. Vacio = desactivado (default).
+- `MODEL_OVERRIDE_APPLIES_TO`: Lista (separada por comas) de textos; solo se sustituyen los perfiles cuyo modelo base los contenga (default: `sonnet`, para no mover usuarios de Haiku u Opus). Si el modelo base no se puede determinar, se conserva el perfil del usuario. Vacio = sin filtro.
+- Al usar `MODEL_OVERRIDE` hay que tener el precio del modelo en `pkg/metrics/cost.go`; si no, el coste se registra como 0.
 
 **Logging**
 - `LOG_LEVEL`: Nivel de log (debug, info, warn, error)

@@ -128,6 +128,8 @@ variable "app_env" {
     METRICS_FLUSH_INTERVAL                = "5"
     PORT                                  = "8080"
     TOOL_CALL_MODE                        = "native"
+    MODEL_OVERRIDE                        = "eu.anthropic.claude-sonnet-4-6"
+    MODEL_OVERRIDE_APPLIES_TO             = "sonnet"
     XML_BUFFER_MAX_SIZE                   = "250"
   }
 }

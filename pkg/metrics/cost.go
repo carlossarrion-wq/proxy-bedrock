@@ -63,6 +63,32 @@ var PricingTable = map[string]ModelPricing{
 		CacheReadPer1KTokens:  0.0003,  // $0.30 per 1M cache read tokens
 	},
 
+	// Claude Sonnet 4.6 y 5.5 - perfiles de sistema. Fuente: API oficial de precios de AWS (eu-west-1, on-demand estandar).
+	// eu.* = perfil regional (UE); global.* = perfil global (tarifa un 9% inferior).
+	"eu.anthropic.claude-sonnet-4-6": {
+		InputPer1KTokens:      0.0033,   // $3.30 per 1M input tokens
+		OutputPer1KTokens:     0.0165,   // $16.50 per 1M output tokens
+		CacheWritePer1KTokens: 0.004125, // $4.125 per 1M cache write tokens (5m)
+		CacheReadPer1KTokens:  0.00033,  // $0.33 per 1M cache read tokens
+	},
+	"global.anthropic.claude-sonnet-4-6": {
+		InputPer1KTokens:      0.003,   // $3 per 1M input tokens
+		OutputPer1KTokens:     0.015,   // $15 per 1M output tokens
+		CacheWritePer1KTokens: 0.00375, // $3.75 per 1M cache write tokens (5m)
+		CacheReadPer1KTokens:  0.0003,  // $0.30 per 1M cache read tokens
+	},
+	"eu.anthropic.claude-sonnet-5-5": {
+		InputPer1KTokens:      0.0022,  // $2.20 per 1M input tokens
+		OutputPer1KTokens:     0.011,   // $11 per 1M output tokens
+		CacheWritePer1KTokens: 0.00275, // $2.75 per 1M cache write tokens (5m)
+		CacheReadPer1KTokens:  0.00011, // $0.11 per 1M cache read tokens
+	},
+	"global.anthropic.claude-sonnet-5-5": {
+		InputPer1KTokens:      0.002,  // $2 per 1M input tokens
+		OutputPer1KTokens:     0.01,   // $10 per 1M output tokens
+		CacheWritePer1KTokens: 0.0025, // $2.50 per 1M cache write tokens (5m)
+		CacheReadPer1KTokens:  0.0001, // $0.10 per 1M cache read tokens
+	},
 	// Application Inference Profiles (ARNs) - Claude Sonnet 4.5
 	// TODO FUTURO: Implementar mapeo automático basado en el nombre del Application Profile
 	// Ver MEJORA_FUTURA_MAPEO_ARN_PRICING.md para detalles de la implementación propuesta

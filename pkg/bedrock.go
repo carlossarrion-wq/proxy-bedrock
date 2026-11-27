@@ -55,6 +55,8 @@ type BedrockConfig struct {
 	MaxTokens                int               `json:"max_tokens"`
 	ForcePromptCaching       bool              `json:"force_prompt_caching"`
 	ToolCallMode             string            `json:"tool_call_mode"` // native | xml
+	ModelOverride            string            `json:"model_override"`            // si no esta vacio, sustituye el modelo de TODOS los usuarios
+	ModelOverrideAppliesTo   []string          `json:"model_override_applies_to"` // solo si el modelo base contiene alguno de estos textos
 	DEBUG                    bool              `json:"debug,omitempty"`
 }
 
@@ -80,6 +82,14 @@ func ParseMappingsFromStr(raw string) map[string]string {
 	return mappings
 }
 
+// modelOverrideAppliesTo lee MODEL_OVERRIDE_APPLIES_TO (lista separada por comas). Por defecto: sonnet.
+func modelOverrideAppliesTo() []string {
+	if raw, ok := os.LookupEnv("MODEL_OVERRIDE_APPLIES_TO"); ok {
+		return parseCSV(raw)
+	}
+	return []string{"sonnet"}
+}
+
 func LoadBedrockConfigWithEnv() *BedrockConfig {
 	// ForcePromptCaching por defecto es true (forzar caching)
 	forcePromptCaching := true
@@ -101,6 +111,8 @@ func LoadBedrockConfigWithEnv() *BedrockConfig {
 		MaxTokens:                0,
 		ForcePromptCaching:       forcePromptCaching,
 		ToolCallMode:             normalizeToolCallMode(os.Getenv("TOOL_CALL_MODE")),
+		ModelOverride:            strings.TrimSpace(os.Getenv("MODEL_OVERRIDE")),
+		ModelOverrideAppliesTo:   modelOverrideAppliesTo(),
 		DEBUG:                    os.Getenv("AWS_BEDROCK_DEBUG") == "true",
 	}
 
@@ -866,9 +878,10 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	
 	// Obtener modelo del request (para métricas)
+	// MODEL_OVERRIDE (si esta definido) sustituye el perfil del token por un modelo comun a todos los usuarios
 	modelID := "unknown"
 	if user != nil && user.DefaultInferenceProfile != "" {
-		modelID = user.DefaultInferenceProfile
+		modelID = this.effectiveModel(ctx, user.DefaultInferenceProfile)
 	}
 	
 	// Validar que el usuario tiene inference profile
@@ -896,7 +909,7 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 	
 	// FASE 1: Firma de request usando el ARN del usuario
 	endPhase := reqCtx.StartPhase("sign_request")
-	cloneReq, isStream, err := this.SignRequest(r, user.DefaultInferenceProfile)
+	cloneReq, isStream, err := this.SignRequest(r, modelID)
 	endPhase()
 	
 	if err != nil {
@@ -924,6 +937,7 @@ func (this *BedrockClient) HandleProxy(w http.ResponseWriter, r *http.Request) {
 		Fields: map[string]interface{}{
 			"is_stream":         isStream,
 			"inference_profile": user.DefaultInferenceProfile,
+			"effective_model":   modelID,
 		},
 	})
 
