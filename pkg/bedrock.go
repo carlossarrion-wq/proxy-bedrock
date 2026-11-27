@@ -783,121 +783,17 @@ func (this *BedrockClient) handleBedrockStreamConverse(w http.ResponseWriter, cl
 		return fmt.Errorf("failed to start converse stream: %w", err)
 	}
 
-	eventCount := 0
 	stream := output.GetStream()
-	
-	// Variables para capturar métricas de uso y buffering selectivo
-	var inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens int32
-	var messageStartReceived bool
-	var messageStartSent bool
-	
-	// Crear buffer para evitar cortar tags XML con configuración
+	defer stream.Close()
+
+	// Traduce los eventos de Bedrock al protocolo SSE de Anthropic (message_start primero,
+	// content_block_start antes de cada delta, usage real en message_delta).
 	bufferConfig := LoadXMLBufferConfigWithEnv()
-	xmlBuffer := NewXMLTagBuffer(bufferConfig.MaxBufferSize)
-	
-	for {
-		event, ok := <-stream.Events()
-		if !ok {
-			break
-		}
-
-		eventCount++
-
-		switch e := event.(type) {
-		case *types.ConverseStreamOutputMemberMessageStart:
-			// NO enviar message_start aún - esperar a tener tokens reales de Metadata
-			messageStartReceived = true
-
-		case *types.ConverseStreamOutputMemberContentBlockStart:
-			// Enviar evento content_block_start
-			fmt.Fprintf(w, "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n")
-			flusher.Flush()
-
-		case *types.ConverseStreamOutputMemberContentBlockDelta:
-			// Extraer texto del delta
-			if e.Value.Delta != nil {
-				if textDelta, ok := e.Value.Delta.(*types.ContentBlockDeltaMemberText); ok {
-					rawText := textDelta.Value
-					
-					// Procesar el texto a través del buffer XML
-					processedText := xmlBuffer.ProcessChunk(rawText)
-					
-					// Solo enviar si hay texto procesado
-					if len(processedText) > 0 {
-						textJSON, err := json.Marshal(processedText)
-						if err != nil {
-							continue
-						}
-						fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":%s}}\n\n", string(textJSON))
-						flusher.Flush()
-					}
-				}
-			}
-
-		case *types.ConverseStreamOutputMemberContentBlockStop:
-			// Enviar cualquier contenido restante en el buffer
-			if xmlBuffer.HasBufferedContent() {
-				remainingText := xmlBuffer.Flush()
-				if len(remainingText) > 0 {
-					textJSON, err := json.Marshal(remainingText)
-					if err == nil {
-						fmt.Fprintf(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":%s}}\n\n", string(textJSON))
-						flusher.Flush()
-					}
-				}
-			}
-			
-			// Enviar evento content_block_stop
-			fmt.Fprintf(w, "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n")
-			flusher.Flush()
-
-		case *types.ConverseStreamOutputMemberMetadata:
-			// Capturar tokens finales desde metadata
-			usage := e.Value.Usage
-			if usage != nil {
-				// Extraer tokens de uso
-				if usage.InputTokens != nil {
-					inputTokens = *usage.InputTokens
-				}
-				if usage.OutputTokens != nil {
-					outputTokens = *usage.OutputTokens
-				}
-				if usage.CacheReadInputTokens != nil {
-					cacheReadTokens = *usage.CacheReadInputTokens
-				}
-				if usage.CacheWriteInputTokens != nil {
-					cacheWriteTokens = *usage.CacheWriteInputTokens
-				}
-				
-				// AHORA enviar message_start con tokens REALES (buffering selectivo)
-				if messageStartReceived && !messageStartSent {
-					fmt.Fprintf(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"%s\",\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":%d,\"output_tokens\":%d,\"cache_creation_input_tokens\":%d,\"cache_read_input_tokens\":%d}}}\n\n", 
-						modelID, inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens)
-					flusher.Flush()
-					messageStartSent = true
-				}
-				
-				// Enviar evento ping con tokens reales para MetricsCapture (backup)
-				fmt.Fprintf(w, "event: ping\ndata: {\"type\":\"ping\",\"usage\":{\"input_tokens\":%d,\"output_tokens\":%d,\"cache_creation_input_tokens\":%d,\"cache_read_input_tokens\":%d}}\n\n",
-					inputTokens, outputTokens, cacheWriteTokens, cacheReadTokens)
-				flusher.Flush()
-			}
-			// NO enviar message_stop aquí - se envía en MessageStop
-
-		case *types.ConverseStreamOutputMemberMessageStop:
-			// Enviar evento message_delta con stop_reason y tokens finales (formato Anthropic)
-			stopReason := "end_turn"
-			if e.Value.StopReason != "" {
-				stopReason = string(e.Value.StopReason)
-			}
-			fmt.Fprintf(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"%s\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":%d}}\n\n", stopReason, outputTokens)
-			flusher.Flush()
-			
-			// Enviar evento message_stop SIN usage (formato Anthropic)
-			fmt.Fprintf(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
-			flusher.Flush()
-		}
-	}
+	sse := newAnthropicSSE(w, flusher.Flush, modelID, "msg_"+strings.ReplaceAll(uuid.New().String(), "-", ""))
+	relay := newConverseRelay(sse, NewXMLTagBuffer(bufferConfig.MaxBufferSize))
+	// Cabeceras ya enviadas: abrir el mensaje cuanto antes evita que el cliente espere sin recibir nada
+	sse.Start()
+	relay.Run(stream.Events())
 
 	// Verificar errores del stream
 	if err := stream.Err(); err != nil {
@@ -907,6 +803,7 @@ func (this *BedrockClient) handleBedrockStreamConverse(w http.ResponseWriter, cl
 		return fmt.Errorf("stream error: %w", err)
 	}
 
+	relay.Finalize()
 	return nil
 }
 

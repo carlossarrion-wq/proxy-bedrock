@@ -1,0 +1,15 @@
+{
+  "name": "proxy-bedrock-sdk-compat",
+  "private": true,
+  "type": "module",
+  "description": "Pruebas de compatibilidad del proxy con los SDK de cliente que usa Cline",
+  "scripts": {
+    "basic": "node basic.mjs",
+    "extended": "node extended.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.110",
+    "@anthropic-ai/sdk": "^1.14.0",
+    "ai": "^7.0.183"
+  }
+}

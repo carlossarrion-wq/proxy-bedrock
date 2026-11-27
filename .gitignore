@@ -47,3 +47,7 @@ nohup.out
 .local/
 !scripts/local-env.sh
 !scripts/local-token.py
+
+# Dependencias de las pruebas con SDK
+scripts/sdk-compat/node_modules/
+scripts/sdk-compat/package-lock.json

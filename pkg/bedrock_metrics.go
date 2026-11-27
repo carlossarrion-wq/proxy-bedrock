@@ -175,12 +175,23 @@ func (mc *MetricsCapture) extractTokensFromEvent(eventType, jsonData string) {
 		}
 		
 	case "message_delta":
-		// Capturar tokens finales de output desde message_delta (formato Anthropic)
+		// message_delta lleva el usage definitivo (Bedrock solo lo conoce al final del stream):
+		// input, output y tokens de cache. Solo se sobrescribe lo que viene informado.
 		if usage, ok := event["usage"].(map[string]interface{}); ok {
-			if outputTokens, ok := usage["output_tokens"].(float64); ok {
-				mc.outputTokens = int(outputTokens)
-				Log.Infof("[METRICS_CAPTURE] Output tokens from message_delta: %d", mc.outputTokens)
+			if v, ok := usage["input_tokens"].(float64); ok {
+				mc.inputTokens = int(v)
 			}
+			if v, ok := usage["output_tokens"].(float64); ok {
+				mc.outputTokens = int(v)
+			}
+			if v, ok := usage["cache_creation_input_tokens"].(float64); ok {
+				mc.cacheWriteTokens = int(v)
+			}
+			if v, ok := usage["cache_read_input_tokens"].(float64); ok {
+				mc.cacheReadTokens = int(v)
+			}
+			Log.Infof("[METRICS_CAPTURE] Tokens from message_delta: input=%d, output=%d, cache_read=%d, cache_write=%d",
+				mc.inputTokens, mc.outputTokens, mc.cacheReadTokens, mc.cacheWriteTokens)
 		}
 
 	case "ping":
