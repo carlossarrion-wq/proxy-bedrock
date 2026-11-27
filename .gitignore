@@ -40,3 +40,5 @@ vendor/
 *.tmp
 *.temp
 nohup.out
+# Smoke test sin credenciales: se versiona
+!scripts/smoke-test.sh
