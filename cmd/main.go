@@ -45,16 +45,14 @@ func run() int {
 	// Cargar configuración desde variables de entorno
 	config := pkg.LoadBedrockConfigWithEnv()
 
-	// Verificar que las credenciales estén configuradas
-	if config.AccessKey == "" || config.SecretKey == "" || config.Region == "" {
-		fmt.Println("Error: Faltan credenciales de AWS. Configura las siguientes variables de entorno:")
-		fmt.Println("  AWS_BEDROCK_ACCESS_KEY")
-		fmt.Println("  AWS_BEDROCK_SECRET_KEY")
+	// Verificar que la región esté configurada. Las credenciales son opcionales:
+	// si AWS_BEDROCK_ACCESS_KEY está vacío, el SDK usa la cadena de credenciales
+	// por defecto (task role en ECS Fargate, variables de entorno AWS_*, etc.)
+	if config.Region == "" {
+		fmt.Println("Error: Falta la región de AWS. Configura la variable de entorno:")
 		fmt.Println("  AWS_BEDROCK_REGION")
 		fmt.Println("\nEjemplo:")
-		fmt.Println("  export AWS_BEDROCK_ACCESS_KEY=tu_access_key")
-		fmt.Println("  export AWS_BEDROCK_SECRET_KEY=tu_secret_key")
-		fmt.Println("  export AWS_BEDROCK_REGION=us-east-1")
+		fmt.Println("  export AWS_BEDROCK_REGION=eu-west-1")
 		return 1
 	}
 
