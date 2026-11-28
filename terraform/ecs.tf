@@ -34,8 +34,8 @@ locals {
     { name = "DB_USER", valueFrom = "${data.aws_secretsmanager_secret.db.arn}:username::" },
     { name = "DB_PASSWORD", valueFrom = "${data.aws_secretsmanager_secret.db.arn}:password::" },
     { name = "JWT_SECRET_KEY", valueFrom = "${data.aws_secretsmanager_secret.jwt.arn}:jwt_secret_key::" },
-    { name = "AWS_BEDROCK_ACCESS_KEY", valueFrom = "${data.aws_secretsmanager_secret.bedrock.arn}:access_key_id::" },
-    { name = "AWS_BEDROCK_SECRET_KEY", valueFrom = "${data.aws_secretsmanager_secret.bedrock.arn}:secret_access_key::" },
+    # AWS_BEDROCK_ACCESS_KEY y AWS_BEDROCK_SECRET_KEY eliminados: el proxy usa el task role IAM
+    # (bedrock-proxy-dev-ecs-task-role) via la cadena de credenciales por defecto del SDK de Go.
   ]
 }
 

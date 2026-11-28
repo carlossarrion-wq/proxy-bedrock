@@ -194,14 +194,17 @@ func (this *BedrockClient) GetBedrockAvailableModels() ([]BedrockFoundationModel
 	req.Header.Set("Content-Type", "application/json")
 
 	// Sign the request using AWS v4 signature
-	cfg, err := awsConfig.LoadDefaultConfig(context.TODO(),
+	sigCfgOpts := []func(*awsConfig.LoadOptions) error{
 		awsConfig.WithRegion(this.config.Region),
-		awsConfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+	}
+	if this.config.AccessKey != "" {
+		sigCfgOpts = append(sigCfgOpts, awsConfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
 			this.config.AccessKey,
 			this.config.SecretKey,
 			"",
-		)),
-	)
+		)))
+	}
+	cfg, err := awsConfig.LoadDefaultConfig(context.TODO(), sigCfgOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load AWS config: %v", err)
 	}
@@ -389,11 +392,17 @@ func (l loggingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 }
 
 func NewBedrockClient(config *BedrockConfig) *BedrockClient {
-	staticProvider := credentials.NewStaticCredentialsProvider(config.AccessKey, config.SecretKey, "")
-
 	opt := []func(*awsConfig.LoadOptions) error{
 		awsConfig.WithRegion(config.Region),
-		awsConfig.WithCredentialsProvider(staticProvider),
+	}
+
+	// Si hay credenciales estáticas configuradas, usarlas (entorno local / usuario IAM).
+	// Si no, el SDK usa la cadena de credenciales por defecto: en ECS Fargate esto
+	// resuelve automáticamente al task role (credenciales temporales rotadas por AWS).
+	if config.AccessKey != "" {
+		opt = append(opt, awsConfig.WithCredentialsProvider(
+			credentials.NewStaticCredentialsProvider(config.AccessKey, config.SecretKey, ""),
+		))
 	}
 
 	if config.DEBUG {
@@ -523,14 +532,17 @@ func (this *BedrockClient) SignRequest(request *http.Request, inferenceProfileAR
 		}
 	}
 
-	cfg, err := awsConfig.LoadDefaultConfig(context.TODO(),
+	invokeOpts := []func(*awsConfig.LoadOptions) error{
 		awsConfig.WithRegion(this.config.Region),
-		awsConfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+	}
+	if this.config.AccessKey != "" {
+		invokeOpts = append(invokeOpts, awsConfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
 			this.config.AccessKey,
 			this.config.SecretKey,
 			"",
-		)),
-	)
+		)))
+	}
+	cfg, err := awsConfig.LoadDefaultConfig(context.TODO(), invokeOpts...)
 	if err != nil {
 		return nil, false, err
 	}
