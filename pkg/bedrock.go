@@ -741,6 +741,17 @@ func convertAnthropicToBedrockMessages(anthropicMessages []interface{}, forcePro
 			}
 		}
 		
+		// Con tool use nativo el ultimo mensaje de usuario termina en bloques tool_result (no en texto),
+		// asi que el cache point de los bloques de texto nunca se anade y todo el historial se factura
+		// como input normal. Garantizamos un cache point al final del ultimo mensaje de usuario.
+		if forcePromptCaching && role == types.ConversationRoleUser && msgIdx == len(anthropicMessages)-1 && len(contentBlocks) > 0 {
+			if _, endsWithCachePoint := contentBlocks[len(contentBlocks)-1].(*types.ContentBlockMemberCachePoint); !endsWithCachePoint {
+				contentBlocks = append(contentBlocks, &types.ContentBlockMemberCachePoint{
+					Value: types.CachePointBlock{Type: types.CachePointTypeDefault},
+				})
+			}
+		}
+
 		if len(contentBlocks) > 0 {
 			bedrockMessages = append(bedrockMessages, types.Message{
 				Role:    role,

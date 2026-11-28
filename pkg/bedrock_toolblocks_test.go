@@ -149,3 +149,60 @@ func TestToolCallModeConfig(t *testing.T) {
 		t.Fatal("NativeTools no respeta ToolCallMode")
 	}
 }
+
+func endsWithCachePoint(blocks []types.ContentBlock) bool {
+	if len(blocks) == 0 {
+		return false
+	}
+	_, ok := blocks[len(blocks)-1].(*types.ContentBlockMemberCachePoint)
+	return ok
+}
+
+// Regresion: con tool use nativo el ultimo mensaje de usuario acaba en tool_result y antes no llevaba
+// cache point, de modo que todo el historial se facturaba como input normal.
+func TestConvertMessages_CachePointAfterToolResult(t *testing.T) {
+	msgs, err := convertAnthropicToBedrockMessages(historyWithTool(), true, newToolConversion(true, newToolNameMapper()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !endsWithCachePoint(asBlocks(t, msgs, len(msgs)-1)) {
+		t.Fatal("el ultimo mensaje de usuario (tool_result) debe terminar en cache point")
+	}
+	count := 0
+	for _, m := range msgs {
+		for _, b := range m.Content {
+			if _, ok := b.(*types.ContentBlockMemberCachePoint); ok {
+				count++
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("cache points en mensajes = %d, esperado 1", count)
+	}
+}
+
+func TestConvertMessages_NoCachePointWhenNotForced(t *testing.T) {
+	msgs, _ := convertAnthropicToBedrockMessages(historyWithTool(), false, newToolConversion(true, newToolNameMapper()))
+	if endsWithCachePoint(asBlocks(t, msgs, len(msgs)-1)) {
+		t.Fatal("sin ForcePromptCaching no debe anadirse cache point")
+	}
+}
+
+func TestConvertMessages_NoDuplicateCachePointOnText(t *testing.T) {
+	history := []interface{}{
+		map[string]interface{}{"role": "user", "content": []interface{}{
+			map[string]interface{}{"type": "text", "text": "hola"},
+		}},
+	}
+	msgs, _ := convertAnthropicToBedrockMessages(history, true, newToolConversion(true, newToolNameMapper()))
+	blocks := asBlocks(t, msgs, 0)
+	n := 0
+	for _, b := range blocks {
+		if _, ok := b.(*types.ContentBlockMemberCachePoint); ok {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("cache points = %d, esperado 1", n)
+	}
+}
